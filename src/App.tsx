@@ -11,7 +11,7 @@ import BulkConvert from "./components/BulkConvert";
 import { vehicleList, type FrequentVehicle } from "./piscool/vehicles";
 import AddEntityModal from "./components/AddEntityModal";
 import TemplateWrapper from "./components/templates/TemplateWrapper";
-import { captureTicketPdf, exportTicket, exportTicketsPdf, type ExportedFile } from "./piscool/export";
+import { captureTicketPdf, downloadBlob, exportTicket, exportTicketsPdf, shareFileNative, type ExportedFile } from "./piscool/export";
 
 export function App() {
   const queryClient = useQueryClient();
@@ -58,8 +58,6 @@ export function App() {
   } | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [whatsAppTicket, setWhatsAppTicket] = useState<TicketData | null>(null);
-  const [whatsAppPhone, setWhatsAppPhone] = useState("");
-  const [whatsAppMessage, setWhatsAppMessage] = useState("");
   const [sharingPdf, setSharingPdf] = useState(false);
   const [sharingTicket, setSharingTicket] = useState<TicketData | null>(null);
   // Night mode for working after dark; remembered on this device, and
@@ -395,74 +393,22 @@ export function App() {
     }
   };
 
-  // Send the ticket to the client on WhatsApp: a ready message with the
-  // ticket's numbers (فاضي or صافي by the same rule), opened in WhatsApp
-  // for the client's number, or the ticket PDF itself through the
-  // phone's share sheet. The client's number is remembered on this
-  // device per vehicle/customer, so it is typed once.
-  const whatsAppSummary = (ticket: TicketData): string => {
-    const isEmpty = ticket.fieldVisibility?.netWeight === false;
-    const fmtDateTime = (value: string) => {
-      if (!value) return "";
-      const d = new Date(value);
-      if (Number.isNaN(d.getTime())) return value;
-      return d.toLocaleString("ar-EG", {
-        day: "2-digit", month: "2-digit", year: "numeric",
-        hour: "2-digit", minute: "2-digit", hour12: true,
-      });
-    };
-    const lines = [
-      `${ticket.weighbridgeName || "ميزان بسكول"} — سند وزن رقم ${ticket.ticketNo}`,
-      `رقم السيارة: ${ticket.vehicleNo || "-"}`,
-    ];
-    if (ticket.customerName) lines.push(`العميل: ${ticket.customerName}`);
-    lines.push(`الوزن الفاضي: ${ticket.tareWeight.toLocaleString()} كجم`);
-    lines.push(`تاريخ ووقت الوزن الفاضي: ${fmtDateTime(ticket.entryDate)}`);
-    if (!isEmpty) {
-      const gross = ticket.tareWeight > 0 && ticket.netWeight > 0
-        ? ticket.tareWeight + ticket.netWeight
-        : ticket.grossWeight;
-      lines.push(`الوزن التاني (إجمالي): ${gross.toLocaleString()} كجم`);
-      lines.push(`الوزن الصافي: ${ticket.netWeight.toLocaleString()} كجم`);
-      lines.push(`تاريخ ووقت الوزن التاني: ${fmtDateTime(ticket.exitDate)}`);
-    }
-    return lines.join("\n");
-  };
-
-  const phoneKey = (ticket: TicketData) =>
-    `piscool-wa-phone:${ticket.customerName || ticket.vehicleNo}`;
-
+  // Share the ticket PDF file only (no text message): the button opens
+  // the share sheet with the file itself, and WhatsApp is picked there.
   const handleWhatsApp = (ticketId: string) => {
     const ticket = tickets.find((t) => t.id === ticketId);
     if (!ticket) return;
-    let savedPhone = "";
-    try { savedPhone = localStorage.getItem(phoneKey(ticket)) ?? ""; } catch { /* ignore */ }
-    setWhatsAppPhone(savedPhone);
-    setWhatsAppMessage(whatsAppSummary(ticket));
     setWhatsAppTicket(ticket);
   };
 
-  // Egyptian numbers typed as 01xxxxxxxxx become 20xxxxxxxxxx for wa.me;
-  // a number already carrying a country code is used as typed.
-  const normalizedPhone = whatsAppPhone
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-    .replace(/\D/g, "")
-    .replace(/^0/, "20");
-  const whatsAppUrl = normalizedPhone.length >= 11
-    ? `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(whatsAppMessage)}`
-    : "";
-
-  const rememberPhone = () => {
-    if (!whatsAppTicket || !whatsAppPhone.trim()) return;
-    try { localStorage.setItem(phoneKey(whatsAppTicket), whatsAppPhone.trim()); } catch { /* ignore */ }
-  };
-
   // Share the ticket PDF file itself (pick WhatsApp in the share sheet).
-  // Where file sharing is unavailable, the PDF is saved to «الملفات
-  // المصدّرة» and downloaded so it can be attached manually.
+  // In the Android app this goes through the native bridge, because the
+  // WebView has no navigator.share; in a browser the Web Share API is
+  // used. Where neither works, the PDF is saved to «الملفات المصدّرة»
+  // and downloaded (in the app: saved to Downloads) with a clear notice,
+  // so it can be attached manually — never a silent no-op.
   const handleShareTicketPdf = async () => {
     if (!whatsAppTicket || sharingPdf) return;
-    rememberPhone();
     setSharingPdf(true);
     setSharingTicket(whatsAppTicket);
     try {
@@ -471,28 +417,34 @@ export function App() {
       const element = document.getElementById("share-container");
       if (!element) throw new Error("تعذّر تجهيز ملف السند.");
       const file = await captureTicketPdf(element, `سند-${whatsAppTicket.ticketNo}.pdf`);
+      if (await shareFileNative(file.blob, file.filename, "")) {
+        setNotice(`اتفتحت مشاركة سند ${whatsAppTicket.ticketNo}، اختار واتساب والعميل.`);
+        setWhatsAppTicket(null);
+        return;
+      }
       const shareFile = new File([file.blob], file.filename, { type: "application/pdf" });
+      let shared = false;
       if (navigator.canShare?.({ files: [shareFile] })) {
-        await navigator.share({
-          files: [shareFile],
-          title: `سند وزن رقم ${whatsAppTicket.ticketNo}`,
-          text: whatsAppMessage,
-        });
+        try {
+          await navigator.share({
+            files: [shareFile],
+          });
+          shared = true;
+        } catch (e) {
+          if ((e as Error).name === "AbortError") return;
+          // Share sheet refused (e.g. blocked in an iframe): fall through
+          // to saving the file instead of failing silently.
+        }
+      }
+      if (shared) {
         setNotice(`اتفتحت مشاركة سند ${whatsAppTicket.ticketNo}، اختار واتساب والعميل.`);
       } else {
         const saved = await saveExportCopy(file, [whatsAppTicket.ticketNo]);
-        const url = URL.createObjectURL(file.blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = file.filename;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        await downloadBlob(file.blob, file.filename);
         setNotice(
           saved
-            ? `المشاركة المباشرة مش متاحة على الجهاز ده، فنزّلت ملف سند ${whatsAppTicket.ticketNo} وحفظته في «الملفات المصدّرة» عشان تبعته واتساب بنفسك.`
-            : `المشاركة المباشرة مش متاحة على الجهاز ده، فنزّلت ملف سند ${whatsAppTicket.ticketNo} عشان تبعته واتساب بنفسك.`,
+            ? `المشاركة المباشرة مش متاحة على الجهاز ده، فحفظت ملف سند ${whatsAppTicket.ticketNo} في التنزيلات وفي «الملفات المصدّرة» عشان تبعته واتساب بنفسك.`
+            : `المشاركة المباشرة مش متاحة على الجهاز ده، فحفظت ملف سند ${whatsAppTicket.ticketNo} في التنزيلات عشان تبعته واتساب بنفسك.`,
         );
       }
       setWhatsAppTicket(null);
@@ -1044,7 +996,7 @@ export function App() {
           className={`fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-3 ${dark ? "app-dark" : ""}`}
           role="dialog"
           aria-modal="true"
-          aria-label={`إرسال سند ${whatsAppTicket.ticketNo} واتساب للعميل`}
+          aria-label={`مشاركة سند ${whatsAppTicket.ticketNo} PDF`}
           onClick={() => setWhatsAppTicket(null)}
         >
           <div
@@ -1052,61 +1004,19 @@ export function App() {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 className="text-lg font-bold text-black mb-1">
-              إرسال سند {whatsAppTicket.ticketNo} واتساب
+              مشاركة سند {whatsAppTicket.ticketNo} PDF
             </h2>
             <p className="text-sm text-slate-600 mb-4">
               سيارة {whatsAppTicket.vehicleNo || "-"}
-              {whatsAppTicket.customerName ? ` · ${whatsAppTicket.customerName}` : ""} — الرقم
-              بيتحفظ على الجهاز ده للعميل ده، فتكتبه مرة واحدة بس.
+              {whatsAppTicket.customerName ? ` · ${whatsAppTicket.customerName}` : ""} — هيتشارك
+              ملف الـPDF نفسه بس، من غير أي رسالة نصية.
             </p>
-            <label htmlFor="whatsapp-phone" className="block text-sm font-medium text-slate-600 mb-1">
-              رقم واتساب العميل
-            </label>
-            <input
-              id="whatsapp-phone"
-              value={whatsAppPhone}
-              onChange={(e) => setWhatsAppPhone(e.target.value)}
-              inputMode="tel"
-              placeholder="01xxxxxxxxx"
-              aria-label="رقم واتساب العميل"
-              className="w-full min-h-[3.25rem] px-3 py-2 border bg-white text-slate-900 border-slate-300 rounded-md focus:ring-2 focus:ring-green-500 text-lg"
-            />
-            <label htmlFor="whatsapp-message" className="block text-sm font-medium text-slate-600 mt-4 mb-1">
-              نص الرسالة
-            </label>
-            <textarea
-              id="whatsapp-message"
-              value={whatsAppMessage}
-              onChange={(e) => setWhatsAppMessage(e.target.value)}
-              rows={7}
-              aria-label="نص رسالة واتساب"
-              className="w-full px-3 py-2 border bg-white text-slate-900 border-slate-300 rounded-md focus:ring-2 focus:ring-green-500"
-            />
             <div className="flex flex-col gap-2 mt-4">
-              {whatsAppUrl ? (
-                <a
-                  href={whatsAppUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => { rememberPhone(); setWhatsAppTicket(null); }}
-                  className="min-h-[3.25rem] inline-flex items-center justify-center px-5 bg-green-600 text-white text-base font-bold rounded-md hover:bg-green-700"
-                >
-                  فتح واتساب وإرسال الرسالة
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  className="min-h-[3.25rem] px-5 bg-slate-400 text-white text-base font-bold rounded-md cursor-not-allowed"
-                >
-                  اكتب رقم العميل الأول
-                </button>
-              )}
               <button
                 type="button"
                 onClick={handleShareTicketPdf}
                 disabled={sharingPdf}
-                className="min-h-[3.25rem] px-5 bg-slate-700 text-white text-base font-bold rounded-md hover:bg-slate-800 disabled:opacity-50"
+                className="min-h-[3.25rem] px-5 bg-green-600 text-white text-base font-bold rounded-md hover:bg-green-700 disabled:opacity-50"
               >
                 {sharingPdf ? "جاري تجهيز ملف السند…" : "مشاركة ملف السند PDF (اختار واتساب)"}
               </button>

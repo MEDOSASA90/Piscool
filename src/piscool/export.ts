@@ -30,18 +30,39 @@ async function captureTicket(element: HTMLElement, pixelRatio: number): Promise<
 // browser a normal anchor download is used.
 declare global {
   interface Window {
-    AndroidBridge?: { saveFile: (filename: string, base64: string, mime: string) => void };
+    AndroidBridge?: {
+      saveFile: (filename: string, base64: string, mime: string) => void;
+      shareFile?: (filename: string, base64: string, mime: string, text: string) => boolean;
+    };
   }
 }
 
-async function downloadBlob(blob: Blob, filename: string) {
+async function blobToBase64(blob: Blob): Promise<string> {
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < buf.length; i += 0x8000) {
+    binary += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+// In the Android app the WebView has no navigator.share, so the file goes
+// through the native bridge, which opens the real Android share sheet with
+// the file attached (WhatsApp can be picked there). Returns false outside
+// the app or when no app can receive the file, so the caller can fall back.
+export async function shareFileNative(blob: Blob, filename: string, text: string): Promise<boolean> {
+  const bridge = window.AndroidBridge;
+  if (!bridge?.shareFile) return false;
+  try {
+    return bridge.shareFile(filename, await blobToBase64(blob), blob.type || "application/octet-stream", text);
+  } catch {
+    return false;
+  }
+}
+
+export async function downloadBlob(blob: Blob, filename: string) {
   if (window.AndroidBridge) {
-    const buf = new Uint8Array(await blob.arrayBuffer());
-    let binary = "";
-    for (let i = 0; i < buf.length; i += 0x8000) {
-      binary += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-    }
-    window.AndroidBridge.saveFile(filename, btoa(binary), blob.type || "application/octet-stream");
+    window.AndroidBridge.saveFile(filename, await blobToBase64(blob), blob.type || "application/octet-stream");
     return;
   }
   const url = URL.createObjectURL(blob);

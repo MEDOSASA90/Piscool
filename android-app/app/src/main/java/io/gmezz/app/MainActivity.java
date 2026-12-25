@@ -1,6 +1,7 @@
 package io.gmezz.app;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
@@ -55,6 +56,50 @@ public class MainActivity extends Activity {
                     Toast.makeText(MainActivity.this, "تعذر حفظ الملف", Toast.LENGTH_LONG).show();
                 }
             });
+        }
+
+        // Opens the real Android share sheet with the file itself attached
+        // (the WebView has no navigator.share, so sharing must go native).
+        // Returns false when no app can receive the file, so the page can
+        // fall back to saving it in Downloads with a clear message.
+        @JavascriptInterface
+        public boolean shareFile(String filename, String base64, String mime, String text) {
+            try {
+                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                String safeName = filename.replaceAll("[\\\\/]", "_");
+                File dir = new File(getCacheDir(), "shared");
+                if (!dir.exists() && !dir.mkdirs()) return false;
+                try (FileOutputStream out = new FileOutputStream(new File(dir, safeName))) {
+                    out.write(bytes);
+                }
+                Uri uri = new Uri.Builder()
+                        .scheme("content")
+                        .authority("io.gmezz.app.fileprovider")
+                        .appendPath("shared")
+                        .appendPath(safeName)
+                        .build();
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType(mime != null && !mime.isEmpty() ? mime : "application/octet-stream");
+                send.putExtra(Intent.EXTRA_STREAM, uri);
+                if (text != null && !text.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, text);
+                send.putExtra(Intent.EXTRA_SUBJECT, safeName);
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(ClipData.newUri(getContentResolver(), safeName, uri));
+                if (send.resolveActivity(getPackageManager()) == null) return false;
+                Intent chooser = Intent.createChooser(send, "مشاركة السند — اختار واتساب");
+                chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(chooser);
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this,
+                                "تعذّرت فتح المشاركة، الملف اتحفظ في التطبيق", Toast.LENGTH_LONG).show();
+                    }
+                });
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
         }
     }
 
