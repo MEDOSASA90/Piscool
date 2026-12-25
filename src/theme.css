@@ -1,0 +1,151 @@
+/* Web-font slot: uncomment the line below and put your font there. A web-font
+   @import must come before the Tailwind import — an @import placed after any
+   other rule is a build error, and it is reported against a line number in the
+   expanded Tailwind output, far past the end of this file, so the message
+   cannot point you at the mistake. */
+@import url('https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Cairo:wght@200..1000&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --font-cairo: "Cairo", sans-serif;
+  --font-amiri: "Amiri", serif;
+  --font-arial: Arial, Helvetica, sans-serif;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #f2f2f7;
+  --surface: #ffffff;
+  --text: #1c1c1e;
+  --dim: #6b7280;
+  --border: #e5e7eb;
+  --accent: #0f766e;
+  --on-accent: #ffffff;
+  --radius: 12px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f0f0f;
+    --surface: #1a1a1a;
+    --text: #f0f0f0;
+    --dim: #9ca3af;
+    --border: #2d2d2d;
+    --accent: #2dd4bf;
+    --on-accent: #042f2e;
+  }
+}
+
+/* Phone tap targets: big enough to hit while working. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.75rem;
+  }
+  @media (max-width: 640px) {
+    button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+      min-height: 3rem;
+    }
+    /* 16px inputs stop the phone zooming in on every field. */
+    input, select, textarea {
+      font-size: 16px;
+    }
+  }
+}
+
+/* Night mode («وضع ليلي»): the app chrome goes dark by remapping the
+   light utility colors under .app-dark. The ticket sheet itself
+   (.ticket-sheet, the editor preview) always stays paper-white, and the
+   offscreen export renders live outside .app-dark, so exports and
+   printing never change. */
+.app-dark {
+  background-color: #0f172a;
+  color: #e2e8f0;
+  color-scheme: dark;
+}
+.app-dark .bg-white { background-color: #1e293b; }
+.app-dark .bg-slate-50 { background-color: #16213a; }
+.app-dark .bg-slate-100 { background-color: #334155; }
+.app-dark .bg-slate-100\/95 { background-color: rgb(15 23 42 / 0.95); }
+.app-dark .bg-slate-200 { background-color: #475569; }
+.app-dark .bg-blue-50 { background-color: #172554; }
+.app-dark .bg-blue-100 { background-color: #1e3a8a; }
+.app-dark .bg-green-50 { background-color: #052e16; }
+.app-dark .bg-purple-50 { background-color: #2e1065; }
+.app-dark .bg-amber-50 { background-color: #451a03; }
+.app-dark .bg-red-50 { background-color: #450a0a; }
+.app-dark .text-black, .app-dark .text-slate-900, .app-dark .text-slate-800 { color: #f1f5f9; }
+.app-dark .text-slate-700 { color: #e2e8f0; }
+.app-dark .text-slate-600, .app-dark .text-slate-500 { color: #cbd5e1; }
+.app-dark .text-slate-400 { color: #94a3b8; }
+.app-dark .text-blue-500, .app-dark .text-blue-700, .app-dark .text-blue-800 { color: #93c5fd; }
+.app-dark .text-green-600, .app-dark .text-green-800 { color: #86efac; }
+.app-dark .text-purple-600, .app-dark .text-purple-800 { color: #d8b4fe; }
+.app-dark .text-amber-600, .app-dark .text-amber-800, .app-dark .text-amber-900 { color: #fcd34d; }
+.app-dark .text-red-500, .app-dark .text-red-700, .app-dark .text-red-800 { color: #fca5a5; }
+.app-dark .border-slate-100, .app-dark .border-slate-200 { border-color: #334155; }
+.app-dark .border-slate-300 { border-color: #475569; }
+.app-dark .border-blue-300 { border-color: #1d4ed8; }
+.app-dark .border-purple-300 { border-color: #7e22ce; }
+.app-dark .border-amber-300 { border-color: #b45309; }
+.app-dark .border-red-200 { border-color: #991b1b; }
+.app-dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #334155; }
+.app-dark .hover\:bg-slate-50:hover { background-color: #16213a; }
+.app-dark .hover\:bg-slate-100:hover { background-color: #334155; }
+.app-dark .hover\:bg-slate-200:hover { background-color: #475569; }
+.app-dark .hover\:bg-blue-100:hover { background-color: #172554; }
+.app-dark .hover\:bg-blue-200:hover { background-color: #1e40af; }
+.app-dark .hover\:bg-purple-100:hover { background-color: #2e1065; }
+.app-dark .hover\:bg-red-100:hover { background-color: #450a0a; }
+.app-dark .hover\:text-slate-600:hover, .app-dark .hover\:text-slate-900:hover { color: #f1f5f9; }
+.app-dark input, .app-dark select, .app-dark textarea { color-scheme: dark; }
+.app-dark .placeholder-slate-400::placeholder { color: #64748b; }
+
+/* The printed ticket stays paper-white in night mode. */
+.app-dark .ticket-sheet { color: #1c1c1e; }
+.app-dark .ticket-sheet .bg-white { background-color: #ffffff; }
+.app-dark .ticket-sheet .bg-slate-50 { background-color: #f8fafc; }
+.app-dark .ticket-sheet .bg-slate-100 { background-color: #f1f5f9; }
+.app-dark .ticket-sheet .bg-blue-50 { background-color: #eff6ff; }
+.app-dark .ticket-sheet .bg-blue-100 { background-color: #dbeafe; }
+.app-dark .ticket-sheet .bg-green-50 { background-color: #f0fdf4; }
+.app-dark .ticket-sheet .bg-amber-50 { background-color: #fffbeb; }
+.app-dark .ticket-sheet .bg-red-50 { background-color: #fef2f2; }
+.app-dark .ticket-sheet .text-black { color: #000000; }
+.app-dark .ticket-sheet .text-slate-900 { color: #0f172a; }
+.app-dark .ticket-sheet .text-slate-800 { color: #1e293b; }
+.app-dark .ticket-sheet .text-slate-700 { color: #334155; }
+.app-dark .ticket-sheet .text-slate-600 { color: #475569; }
+.app-dark .ticket-sheet .text-slate-500 { color: #64748b; }
+.app-dark .ticket-sheet .text-slate-400 { color: #94a3b8; }
+.app-dark .ticket-sheet .text-blue-700 { color: #1d4ed8; }
+.app-dark .ticket-sheet .text-blue-800 { color: #1e40af; }
+.app-dark .ticket-sheet .text-green-800 { color: #166534; }
+.app-dark .ticket-sheet .text-amber-800 { color: #92400e; }
+.app-dark .ticket-sheet .text-amber-900 { color: #78350f; }
+.app-dark .ticket-sheet .text-red-700 { color: #b91c1c; }
+.app-dark .ticket-sheet .border-slate-200 { border-color: #e2e8f0; }
+.app-dark .ticket-sheet .border-slate-300 { border-color: #cbd5e1; }

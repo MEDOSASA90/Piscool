@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.apk
+*.keystore
+.env
+.env.*
+android-app/app/src/main/assets/assets/
+android-app/app/src/main/assets/index.html
