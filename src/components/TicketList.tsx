@@ -15,6 +15,7 @@ interface TicketListProps {
   onAddNew: () => void;
   onQuickEntry: () => void;
   onExportDay: (mode: 'empty' | 'net', ticketNos: string[]) => Promise<void>;
+  onShareDay: (mode: 'empty' | 'net', ticketNos: string[]) => Promise<void>;
   onExportJPG: (id: string) => void;
   onExportPDF: (id: string) => void;
   onExportThermal: (id: string) => void;
@@ -22,6 +23,7 @@ interface TicketListProps {
   onToggleTicketSelection: (id: string) => void;
   onToggleSelectAll: (visibleIds: string[]) => void;
   onExportSelectedPDF: () => void;
+  onShareSelectedPDF: () => void;
   isExportingSelected: boolean;
   isEntitySelected: boolean;
 }
@@ -209,7 +211,7 @@ const TicketSection = ({ title, tickets, totalCount, emptyMessage, searching, we
     );
 };
 
-const TicketList = ({ tickets, onEdit, onDuplicate, onConvertToNet, onBulkConvertToNet, onExportCopies, onWhatsApp, onDelete, onAddNew, onQuickEntry, onExportDay, onExportJPG, onExportPDF, onExportThermal, selectedTicketIds, onToggleTicketSelection, onToggleSelectAll, onExportSelectedPDF, isExportingSelected, isEntitySelected }: TicketListProps) => {
+const TicketList = ({ tickets, onEdit, onDuplicate, onConvertToNet, onBulkConvertToNet, onExportCopies, onWhatsApp, onDelete, onAddNew, onQuickEntry, onExportDay, onShareDay, onExportJPG, onExportPDF, onExportThermal, selectedTicketIds, onToggleTicketSelection, onToggleSelectAll, onExportSelectedPDF, onShareSelectedPDF, isExportingSelected, isEntitySelected }: TicketListProps) => {
     const [search, setSearch] = useState('');
     // Date filter from fixed lists (day / month / year), like the editor.
     const [filterDay, setFilterDay] = useState('');
@@ -252,11 +254,12 @@ const TicketList = ({ tickets, onEdit, onDuplicate, onConvertToNet, onBulkConver
         const [y = '', m = '', d = ''] = exportDate.split('-');
         return `${parseInt(d, 10)}/${parseInt(m, 10)}/${y}`;
     })();
-    const handleExportDay = async (mode: 'empty' | 'net') => {
+    const handleExportDay = async (mode: 'empty' | 'net', share = false) => {
         if (exportingDay || dayTickets.length === 0) return;
         setExportingDay(mode);
         try {
-            await onExportDay(mode, dayTickets.map(ticket => ticket.ticketNo));
+            if (share) await onShareDay(mode, dayTickets.map(ticket => ticket.ticketNo));
+            else await onExportDay(mode, dayTickets.map(ticket => ticket.ticketNo));
         } finally {
             setExportingDay(null);
         }
@@ -307,6 +310,14 @@ const TicketList = ({ tickets, onEdit, onDuplicate, onConvertToNet, onBulkConver
                     >
                         <FileTextIcon className="w-5 h-5" />
                         <span>{isExportingSelected ? 'جاري تجهيز PDF…' : `تصدير المحدد PDF واحد (${selectedCount})`}</span>
+                    </button>
+                    <button
+                        onClick={onShareSelectedPDF}
+                        disabled={selectedCount === 0 || isExportingSelected}
+                        className="flex items-center gap-2 min-h-[2.75rem] px-4 py-2 bg-green-600 text-white font-bold rounded-md shadow-sm hover:bg-green-700 transition-colors disabled:bg-slate-400 disabled:cursor-not-allowed"
+                        aria-label="مشاركة السندات المحددة في ملف PDF واحد واتساب"
+                    >
+                        <span>{isExportingSelected ? 'جاري تجهيز PDF…' : `واتساب المحدد PDF واحد (${selectedCount})`}</span>
                     </button>
                     <button
                         onClick={onBulkConvertToNet}
@@ -410,6 +421,26 @@ const TicketList = ({ tickets, onEdit, onDuplicate, onConvertToNet, onBulkConver
                         aria-label={`تصدير يوم ${exportDateLabel} كله صافي`}
                     >
                         {exportingDay === 'net' ? 'جاري التصدير…' : `تصدير يوم ${exportDateLabel} صافي (${dayTickets.length})`}
+                    </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2 mb-4">
+                    <button
+                        type="button"
+                        onClick={() => handleExportDay('empty', true)}
+                        disabled={dayTickets.length === 0 || exportingDay !== null}
+                        className="min-h-[2.75rem] px-3 text-sm font-bold bg-green-50 text-green-800 rounded-md hover:bg-green-100 border border-green-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        aria-label={`مشاركة يوم ${exportDateLabel} كله فاضي واتساب في ملف PDF واحد`}
+                    >
+                        {exportingDay === 'empty' ? 'جاري التجهيز…' : `واتساب يوم ${exportDateLabel} فاضي (${dayTickets.length})`}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => handleExportDay('net', true)}
+                        disabled={dayTickets.length === 0 || exportingDay !== null}
+                        className="min-h-[2.75rem] px-3 text-sm font-bold bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        aria-label={`مشاركة يوم ${exportDateLabel} كله صافي واتساب في ملف PDF واحد`}
+                    >
+                        {exportingDay === 'net' ? 'جاري التجهيز…' : `واتساب يوم ${exportDateLabel} صافي (${dayTickets.length})`}
                     </button>
                 </div>
                 <p className="text-sm text-slate-600 mb-2">

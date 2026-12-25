@@ -113,8 +113,9 @@ export async function captureTicketPdf(element: HTMLElement, filename: string): 
 }
 
 // Captures each selected ticket from the app's own rendering, in the order
-// given, and downloads them as pages of a single PDF file.
-export async function exportTicketsPdf(elements: HTMLElement[], filename: string): Promise<ExportedFile> {
+// given, as pages of a single combined PDF file (no download), so it can
+// be shared directly (e.g. WhatsApp) exactly like a single ticket.
+export async function captureTicketsPdf(elements: HTMLElement[], filename: string): Promise<ExportedFile> {
   if (elements.length === 0) {
     throw new Error("لا توجد سندات محددة للتصدير.");
   }
@@ -122,9 +123,13 @@ export async function exportTicketsPdf(elements: HTMLElement[], filename: string
   for (const element of elements) {
     captured.push(await captureTicket(element, 3));
   }
-  const pdf = jpegsToPdf(captured);
-  await downloadBlob(pdf, filename);
-  return { blob: pdf, filename, contentType: "application/pdf" };
+  return { blob: jpegsToPdf(captured), filename, contentType: "application/pdf" };
+}
+
+export async function exportTicketsPdf(elements: HTMLElement[], filename: string): Promise<ExportedFile> {
+  const file = await captureTicketsPdf(elements, filename);
+  await downloadBlob(file.blob, filename);
+  return file;
 }
 
 function jpegBytes(jpegDataUrl: string): Uint8Array {

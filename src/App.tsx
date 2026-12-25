@@ -11,7 +11,7 @@ import BulkConvert from "./components/BulkConvert";
 import { vehicleList, type FrequentVehicle } from "./piscool/vehicles";
 import AddEntityModal from "./components/AddEntityModal";
 import TemplateWrapper from "./components/templates/TemplateWrapper";
-import { captureTicketPdf, downloadBlob, exportTicket, exportTicketsPdf, shareFileNative, type ExportedFile } from "./piscool/export";
+import { captureTicketPdf, captureTicketsPdf, downloadBlob, exportTicket, exportTicketsPdf, shareFileNative, type ExportedFile } from "./piscool/export";
 
 export function App() {
   const queryClient = useQueryClient();
@@ -57,7 +57,6 @@ export function App() {
     tickets: TicketData[];
   } | null>(null);
   const [restoring, setRestoring] = useState(false);
-  const [whatsAppTicket, setWhatsAppTicket] = useState<TicketData | null>(null);
   const [sharingPdf, setSharingPdf] = useState(false);
   const [sharingTicket, setSharingTicket] = useState<TicketData | null>(null);
   // Night mode for working after dark; remembered on this device, and
@@ -393,67 +392,85 @@ export function App() {
     }
   };
 
-  // Share the ticket PDF file only (no text message): the button opens
-  // the share sheet with the file itself, and WhatsApp is picked there.
-  const handleWhatsApp = (ticketId: string) => {
-    const ticket = tickets.find((t) => t.id === ticketId);
-    if (!ticket) return;
-    setWhatsAppTicket(ticket);
+  // WhatsApp = share the PDF file itself, directly, with no text message
+  // and no extra steps: one tap on «واتساب» opens the share sheet with
+  // the file attached (single ticket or combined file alike), and
+  // WhatsApp is picked there. In the Android app this goes through the
+  // native bridge, because the WebView has no navigator.share; in a
+  // browser the Web Share API is used. Where neither works, the PDF is
+  // saved to «الملفات المصدّرة» and downloaded (in the app: saved to
+  // Downloads) with a clear notice — never a silent no-op.
+  const sharePdfFile = async (file: ExportedFile, ticketNos: string[], label: string) => {
+    if (await shareFileNative(file.blob, file.filename, "")) {
+      setNotice(`اتفتحت مشاركة ${label}، اختار واتساب والعميل.`);
+      return;
+    }
+    const shareFile = new File([file.blob], file.filename, { type: "application/pdf" });
+    let shared = false;
+    if (navigator.canShare?.({ files: [shareFile] })) {
+      try {
+        await navigator.share({ files: [shareFile] });
+        shared = true;
+      } catch (e) {
+        if ((e as Error).name === "AbortError") return;
+        // Share sheet refused (e.g. blocked in an iframe): fall through
+        // to saving the file instead of failing silently.
+      }
+    }
+    if (shared) {
+      setNotice(`اتفتحت مشاركة ${label}، اختار واتساب والعميل.`);
+    } else {
+      const saved = await saveExportCopy(file, ticketNos);
+      await downloadBlob(file.blob, file.filename);
+      setNotice(
+        saved
+          ? `المشاركة المباشرة مش متاحة على الجهاز ده، فحفظت ملف ${label} في التنزيلات وفي «الملفات المصدّرة» عشان تبعته واتساب بنفسك.`
+          : `المشاركة المباشرة مش متاحة على الجهاز ده، فحفظت ملف ${label} في التنزيلات عشان تبعته واتساب بنفسك.`,
+      );
+    }
   };
 
-  // Share the ticket PDF file itself (pick WhatsApp in the share sheet).
-  // In the Android app this goes through the native bridge, because the
-  // WebView has no navigator.share; in a browser the Web Share API is
-  // used. Where neither works, the PDF is saved to «الملفات المصدّرة»
-  // and downloaded (in the app: saved to Downloads) with a clear notice,
-  // so it can be attached manually — never a silent no-op.
-  const handleShareTicketPdf = async () => {
-    if (!whatsAppTicket || sharingPdf) return;
+  const handleWhatsApp = async (ticketId: string) => {
+    const ticket = tickets.find((t) => t.id === ticketId);
+    if (!ticket || sharingPdf) return;
+    setNotice("");
     setSharingPdf(true);
-    setSharingTicket(whatsAppTicket);
+    setSharingTicket(ticket);
     try {
       await document.fonts.ready;
       await new Promise((resolve) => setTimeout(resolve, 150));
       const element = document.getElementById("share-container");
       if (!element) throw new Error("تعذّر تجهيز ملف السند.");
-      const file = await captureTicketPdf(element, `سند-${whatsAppTicket.ticketNo}.pdf`);
-      if (await shareFileNative(file.blob, file.filename, "")) {
-        setNotice(`اتفتحت مشاركة سند ${whatsAppTicket.ticketNo}، اختار واتساب والعميل.`);
-        setWhatsAppTicket(null);
-        return;
-      }
-      const shareFile = new File([file.blob], file.filename, { type: "application/pdf" });
-      let shared = false;
-      if (navigator.canShare?.({ files: [shareFile] })) {
-        try {
-          await navigator.share({
-            files: [shareFile],
-          });
-          shared = true;
-        } catch (e) {
-          if ((e as Error).name === "AbortError") return;
-          // Share sheet refused (e.g. blocked in an iframe): fall through
-          // to saving the file instead of failing silently.
-        }
-      }
-      if (shared) {
-        setNotice(`اتفتحت مشاركة سند ${whatsAppTicket.ticketNo}، اختار واتساب والعميل.`);
-      } else {
-        const saved = await saveExportCopy(file, [whatsAppTicket.ticketNo]);
-        await downloadBlob(file.blob, file.filename);
-        setNotice(
-          saved
-            ? `المشاركة المباشرة مش متاحة على الجهاز ده، فحفظت ملف سند ${whatsAppTicket.ticketNo} في التنزيلات وفي «الملفات المصدّرة» عشان تبعته واتساب بنفسك.`
-            : `المشاركة المباشرة مش متاحة على الجهاز ده، فحفظت ملف سند ${whatsAppTicket.ticketNo} في التنزيلات عشان تبعته واتساب بنفسك.`,
-        );
-      }
-      setWhatsAppTicket(null);
+      const file = await captureTicketPdf(element, `سند-${ticket.ticketNo}.pdf`);
+      await sharePdfFile(file, [ticket.ticketNo], `سند ${ticket.ticketNo}`);
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
         setNotice("تعذّرت مشاركة ملف السند: " + (e as Error).message);
       }
     } finally {
       setSharingTicket(null);
+      setSharingPdf(false);
+    }
+  };
+
+  // Share an already-exported file (single or combined) straight from
+  // «الملفات المصدّرة» with one tap.
+  const handleShareExportedFile = async (exported: { filename: string; url: string; ticketNos: string[] }) => {
+    if (sharingPdf) return;
+    setNotice("");
+    setSharingPdf(true);
+    try {
+      const blob = await (await fetch(exported.url)).blob();
+      await sharePdfFile(
+        { blob, filename: exported.filename, contentType: "application/pdf" },
+        exported.ticketNos,
+        exported.filename,
+      );
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") {
+        setNotice("تعذّرت مشاركة الملف: " + (e as Error).message);
+      }
+    } finally {
       setSharingPdf(false);
     }
   };
@@ -540,7 +557,7 @@ export function App() {
   // locally from the app templates. فاضي shows only the first weighing and
   // its date/time; صافي shows gross = tare + net, net, and exit date/time.
   // Labels stay fixed; only values are hidden or shown.
-  const handleExportDay = async (mode: "empty" | "net", ticketNos: string[]) => {
+  const handleExportDay = async (mode: "empty" | "net", ticketNos: string[], share = false) => {
     setNotice("");
     const selected = ticketNos
       .map((no) => tickets.find((t) => t.ticketNo === no && t.entityName === selectedEntity))
@@ -570,10 +587,15 @@ export function App() {
       const firstNo = selected[0]?.ticketNo ?? "";
       const lastNo = selected[selected.length - 1]?.ticketNo ?? "";
       const filename = firstNo !== lastNo ? `سندات-${firstNo}-${lastNo}-${label}.pdf` : `سندات-${firstNo}-${label}.pdf`;
-      const file = await exportTicketsPdf(elements, filename);
-      await saveExportCopy(file, selected.map((t) => t.ticketNo));
+      if (share) {
+        const file = await captureTicketsPdf(elements, filename);
+        await sharePdfFile(file, selected.map((t) => t.ticketNo), `${selected.length} سندات ${label} في ملف واحد`);
+      } else {
+        const file = await exportTicketsPdf(elements, filename);
+        await saveExportCopy(file, selected.map((t) => t.ticketNo));
+        setNotice(`تم تصدير ${selected.length} سندات ${label} في ملف ${filename}، واتحفظ في «الملفات المصدّرة» تحت.`);
+      }
       await invalidateExports();
-      setNotice(`تم تصدير ${selected.length} سندات ${label} في ملف ${filename}، واتحفظ في «الملفات المصدّرة» تحت.`);
     } catch (e) {
       setNotice("تعذر تصدير اليوم: " + (e as Error).message);
     } finally {
@@ -638,7 +660,7 @@ export function App() {
   // Exports every marked ticket, in ticket-number order, as pages of one PDF.
   // Each ticket is rendered by the app itself with its own saved template and
   // settings, exactly like the single-ticket export.
-  const handleExportSelected = async () => {
+  const handleExportSelected = async (share = false) => {
     const selected = tickets
       .filter((t) => selectedTicketIds.includes(t.id))
       .sort((a, b) => a.ticketNo.localeCompare(b.ticketNo, undefined, { numeric: true, sensitivity: "base" }));
@@ -663,16 +685,21 @@ export function App() {
           : firstNo
             ? `سندات-${firstNo}.pdf`
             : "سندات-محددة.pdf";
-      const file = await exportTicketsPdf(elements, filename);
-      const saved = await saveExportCopy(
-        file,
-        selected.map((t) => t.ticketNo),
-      );
-      setNotice(
-        saved
-          ? `تم تصدير ${selected.length} سندات في ملف PDF واحد، واتحفظت نسخة منه في «الملفات المصدّرة» تحت عشان تنزّلها في أي وقت.`
-          : `تم تصدير ${selected.length} سندات في ملف PDF واحد، بس ما اتحفظتش نسخة منه في التطبيق.`,
-      );
+      if (share) {
+        const file = await captureTicketsPdf(elements, filename);
+        await sharePdfFile(file, selected.map((t) => t.ticketNo), `${selected.length} سندات في ملف واحد`);
+      } else {
+        const file = await exportTicketsPdf(elements, filename);
+        const saved = await saveExportCopy(
+          file,
+          selected.map((t) => t.ticketNo),
+        );
+        setNotice(
+          saved
+            ? `تم تصدير ${selected.length} سندات في ملف PDF واحد، واتحفظت نسخة منه في «الملفات المصدّرة» تحت عشان تنزّلها في أي وقت.`
+            : `تم تصدير ${selected.length} سندات في ملف PDF واحد، بس ما اتحفظتش نسخة منه في التطبيق.`,
+        );
+      }
     } catch (e) {
       setNotice("تعذر التصدير: " + (e as Error).message);
     } finally {
@@ -830,7 +857,9 @@ export function App() {
                 selectedTicketIds={selectedTicketIds}
                 onToggleTicketSelection={handleToggleTicketSelection}
                 onToggleSelectAll={handleToggleSelectAll}
-                onExportSelectedPDF={handleExportSelected}
+                onExportSelectedPDF={() => handleExportSelected(false)}
+                onShareSelectedPDF={() => handleExportSelected(true)}
+                onShareDay={(mode, ticketNos) => handleExportDay(mode, ticketNos, true)}
                 isExportingSelected={exportingTickets !== null}
                 isEntitySelected={!!selectedEntity}
               />
@@ -958,6 +987,15 @@ export function App() {
                             {new Date(file.createdAtMs).toLocaleString("ar-EG")}
                           </p>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => handleShareExportedFile(file)}
+                          disabled={sharingPdf}
+                          className="px-4 py-2 bg-green-600 text-white text-sm font-bold rounded-md hover:bg-green-700 disabled:opacity-50"
+                          aria-label={`مشاركة ${file.filename} واتساب`}
+                        >
+                          واتساب
+                        </button>
                         <a
                           href={file.url}
                           download={file.filename}
@@ -991,46 +1029,6 @@ export function App() {
           onAddEntity={(name) => addEntity.mutate(name)}
         />
       </div>
-      {whatsAppTicket && (
-        <div
-          className={`fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-3 ${dark ? "app-dark" : ""}`}
-          role="dialog"
-          aria-modal="true"
-          aria-label={`مشاركة سند ${whatsAppTicket.ticketNo} PDF`}
-          onClick={() => setWhatsAppTicket(null)}
-        >
-          <div
-            className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 className="text-lg font-bold text-black mb-1">
-              مشاركة سند {whatsAppTicket.ticketNo} PDF
-            </h2>
-            <p className="text-sm text-slate-600 mb-4">
-              سيارة {whatsAppTicket.vehicleNo || "-"}
-              {whatsAppTicket.customerName ? ` · ${whatsAppTicket.customerName}` : ""} — هيتشارك
-              ملف الـPDF نفسه بس، من غير أي رسالة نصية.
-            </p>
-            <div className="flex flex-col gap-2 mt-4">
-              <button
-                type="button"
-                onClick={handleShareTicketPdf}
-                disabled={sharingPdf}
-                className="min-h-[3.25rem] px-5 bg-green-600 text-white text-base font-bold rounded-md hover:bg-green-700 disabled:opacity-50"
-              >
-                {sharingPdf ? "جاري تجهيز ملف السند…" : "مشاركة ملف السند PDF (اختار واتساب)"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setWhatsAppTicket(null)}
-                className="min-h-[3rem] px-5 bg-slate-200 text-slate-800 font-bold rounded-md hover:bg-slate-300"
-              >
-                إلغاء
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {sharingTicket && (
         <div
           style={{
